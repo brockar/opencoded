@@ -151,7 +151,7 @@ Reload your shell after setup. If you installed the OpenCode 1 functions, rerun 
 
 ## Customize the Container Image
 
-To add packages to the standard image, edit `Dockerfile`:
+The standard image uses Debian 13. To add packages, edit `Dockerfile`:
 
 ```dockerfile
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -159,7 +159,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
   && rm -rf /var/lib/apt/lists/*
 ```
 
-To add packages to the slim image, edit `Dockerfile.slim`:
+The slim image uses Alpine 3.25. To add packages, edit `Dockerfile.slim`:
 
 ```dockerfile
 RUN apk add --no-cache your-package-here
@@ -175,6 +175,8 @@ docker build -f Dockerfile.slim -t ghcr.io/brockar/opencoded:slim .
 ```
 
 Set `--build-arg OPENCODE_VERSION=2.4.5` to build a specific OpenCode 2 release. Without it, the installer selects the current release.
+
+GitHub Actions checks for OpenCode updates daily. The Sunday build pulls fresh base images and reinstalls packages even if the OpenCode version has not changed. Select `force` when running the publish workflow manually to do the same.
 
 > [!NOTE]
 > Combine `apt-get install` with `rm -rf /var/lib/apt/lists/*` in the same `RUN` instruction to keep the image size small.

@@ -4,13 +4,14 @@ on:
   workflow_dispatch:
     inputs:
       force:
-        description: Force rebuild even if image tag already exists
+        description: Refresh base images and packages even if the OpenCode version is already published
         type: boolean
         default: false
   push:
     branches: [master]
   schedule:
-    - cron: "0 3 * * *"
+    - cron: "0 3 * * 1-6"
+    - cron: "0 3 * * 0"
 
 permissions:
   contents: read
@@ -54,10 +55,11 @@ jobs:
       VERSION: ${{ needs.version.outputs.version }}
       VERSION_TAG: ${{ needs.version.outputs.version }}${{ matrix.suffix }}
       MOVING_TAG: ${{ matrix.tag }}
+      REFRESH_PACKAGES: ${{ inputs.force == true || github.event.schedule == '0 3 * * 0' }}
     steps:
       - name: Check if this version already has both tags
         id: check
-        if: github.event_name != 'push' && !inputs.force
+        if: github.event_name != 'push' && env.REFRESH_PACKAGES != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -69,7 +71,7 @@ jobs:
           fi
 
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         if: steps.check.outputs.published != 'true'
 
       - name: Set up Docker Buildx
@@ -90,6 +92,8 @@ jobs:
         with:
           context: .
           file: ${{ matrix.file }}
+          pull: true
+          no-cache: ${{ env.REFRESH_PACKAGES }}
           push: true
           tags: |
             ghcr.io/brockar/opencoded:${{ env.VERSION_TAG }}
