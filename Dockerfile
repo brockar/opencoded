@@ -1,8 +1,7 @@
+# syntax=docker/dockerfile:1
 FROM debian:bookworm-slim
 
-ENV DEBIAN_FRONTEND=noninteractive
-
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
   vim \
   ripgrep \
   ca-certificates \
@@ -32,18 +31,20 @@ RUN useradd -m -s /bin/bash opencoded \
   && echo "opencoded ALL=(ALL) NOPASSWD:ALL" >> /etc/sudoers
 
 USER opencoded
+ENV HOME=/home/opencoded \
+    SHELL=/bin/bash
 WORKDIR /home/opencoded
-
-ARG OPENCODE_VERSION=latest
 
 RUN mkdir -p /home/opencoded/.ssh \
   && ssh-keyscan github.com >> /home/opencoded/.ssh/known_hosts \
   && mkdir -p /home/opencoded/.local/share/opencode /home/opencoded/.config/opencode
 
-RUN if [ "${OPENCODE_VERSION}" = "latest" ]; then \
-  curl -fsSL https://opencode.ai/install | bash; \
-  else \
-  curl -fsSL https://opencode.ai/install | bash -s -- --version "${OPENCODE_VERSION}"; \
-  fi
 ENV PATH="/home/opencoded/.opencode/bin:${PATH}"
+ARG OPENCODE_VERSION=latest
+RUN --mount=type=bind,source=install-opencode.sh,target=/tmp/install-opencode.sh \
+  bash /tmp/install-opencode.sh "$OPENCODE_VERSION"
+
+WORKDIR /workspace
+EXPOSE 4096
 ENTRYPOINT ["opencode"]
+CMD ["--standalone"]

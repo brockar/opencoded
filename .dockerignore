@@ -1,6 +1,10 @@
 .git
 .gitignore
 .gitattributes
+.github/
+docs/
+.env
+.env.*
 
 .DS_Store
 *.log

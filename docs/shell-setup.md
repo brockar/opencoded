@@ -9,24 +9,13 @@
 
 ## Option 1: Setup Script
 
-Run the included script to configure shell aliases for opencoded:
+Install the shell functions:
 
 ```bash
 ~/opencoded/setup_shell.sh
 ```
 
-The script configures your shell for opencoded:
-
-1. **Shell Detection**: Detects if you use Zsh or Bash, and updates the configuration file (`~/.zshrc` or `~/.bashrc`).
-2. **Function Installation**: Creates `~/.local/bin/opencoded-functions.sh` with required Docker functions.
-3. **Auto-Sourcing**: Adds a `source` command to load these functions in new terminal sessions.
-4. **Setup Confirmation**: Prints the path of the configured file.
-
-The script sets up Docker configuration, including:
-- User namespace mapping (creates files with your host user ID)
-- SSH key forwarding (for Git operations inside the container)
-- Configuration persistence (saves your opencode settings)
-- Authentication token sharing (so you do not need to log in again)
+The script writes the functions to `~/.local/bin/opencoded-functions.sh` and adds a line to load them in `~/.zshrc` or `~/.bashrc`. The functions run the container with your user and group IDs and mount your SSH key, OpenCode settings, and data directory.
 
 Reload your shell:
 
@@ -40,22 +29,25 @@ Add these functions directly to your `~/.zshrc` or `~/.bashrc` file:
 
 ```bash
 opencoded() {
+  local data_dir="${OPENCODE_DATA_DIR:-$HOME/.local/share/opencode}"
+  mkdir -p "$HOME/.config/opencode" "$data_dir" || return
   docker run -d \
     --name opencoded \
     --rm \
     --user "$(id -u):$(id -g)" \
-    -p "${OPENCODE_PORT:-4096}:4096" \
+    -p "${OPENCODE_BIND_HOST:-127.0.0.1}:${OPENCODE_PORT:-4096}:4096" \
     -v "${OPENCODE_PATH:-$(pwd)}:/workspace" \
     -v "$HOME/.ssh/id_ed25519:/home/opencoded/.ssh/id_ed25519:ro" \
     -v "$HOME/.config/opencode:/home/opencoded/.config/opencode" \
-    -v "$HOME/.local/share/opencode/auth.json:/home/opencoded/.local/share/opencode/auth.json" \
-    -e "GH_TOKEN=${GH_TOKEN:-}" \
-    -e "OPENCODE_SERVER_USERNAME=${OPENCODE_SERVER_USERNAME:-opencode}" \
-    -e "OPENCODE_SERVER_PASSWORD=${OPENCODE_SERVER_PASSWORD:-}" \
-    ghcr.io/brockar/opencoded:latest web --hostname 0.0.0.0 --port 4096
+    -v "$data_dir:/home/opencoded/.local/share/opencode" \
+    -e GH_TOKEN \
+    -e OPENCODE_PASSWORD \
+    ghcr.io/brockar/opencoded:latest serve --hostname 0.0.0.0 --port 4096
 }
 
 opencodedt() {
+  local data_dir="${OPENCODE_DATA_DIR:-$HOME/.local/share/opencode}"
+  mkdir -p "$HOME/.config/opencode" "$data_dir" || return
   docker run -it \
     --rm \
     --name opencoded-tui \
@@ -63,8 +55,8 @@ opencodedt() {
     -v "${OPENCODE_PATH:-$(pwd)}:/workspace" \
     -v "$HOME/.ssh/id_ed25519:/home/opencoded/.ssh/id_ed25519:ro" \
     -v "$HOME/.config/opencode:/home/opencoded/.config/opencode" \
-    -v "$HOME/.local/share/opencode/auth.json:/home/opencoded/.local/share/opencode/auth.json" \
-    -e "GH_TOKEN=${GH_TOKEN:-}" \
+    -v "$data_dir:/home/opencoded/.local/share/opencode" \
+    -e GH_TOKEN \
     ghcr.io/brockar/opencoded:latest
 }
 ```
@@ -96,3 +88,5 @@ OPENCODE_PORT=5000 OPENCODE_PATH=/path/to/project opencoded
 # Stop the container
 docker stop opencoded
 ```
+
+In the browser, choose **Use password**. Set `OPENCODE_PASSWORD` before starting the container for a fixed password. Otherwise, run `docker logs opencoded` to see the generated password.

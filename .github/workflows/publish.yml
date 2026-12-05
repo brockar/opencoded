@@ -23,116 +23,78 @@ concurrency:
 jobs:
   version:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - name: Discover latest OpenCode version
+      - name: Resolve the stable OpenCode 2 CLI version
         id: version
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          version=$(gh release view --repo anomalyco/opencode --json tagName --jq '.tagName | sub("^v"; "")')
+          version=$(curl -fsSL --max-time 30 https://opencode.ai/update/api/latest/cli/npm \
+            | jq -er '.version | select(test("^2\\.[0-9]+\\.[0-9]+$"))')
           echo "version=${version}" >> "$GITHUB_OUTPUT"
 
   build:
+    name: Build ${{ matrix.tag }} image
     needs: version
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - file: Dockerfile
+            tag: latest
+            suffix: ""
+          - file: Dockerfile.slim
+            tag: slim
+            suffix: -slim
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      VERSION_TAG: ${{ needs.version.outputs.version }}${{ matrix.suffix }}
+      MOVING_TAG: ${{ matrix.tag }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-      - name: Check if image tag exists in GHCR
+      - name: Check if this version already has both tags
         id: check
+        if: github.event_name != 'push' && !inputs.force
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          OWNER: brockar
-          PACKAGE: opencoded
-          VERSION: ${{ needs.version.outputs.version }}
         run: |
           set -euo pipefail
-          result=$(gh api --paginate "/users/${OWNER}/packages/container/${PACKAGE}/versions?per_page=100" \
-            --jq '(any(.[]; .metadata.container.tags | index("latest"))) and (any(.[]; .metadata.container.tags | index(env.VERSION)))')
-          if [ "$result" = "true" ] && [ "${{ inputs.force }}" != "true" ]; then
-            echo "build_needed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "build_needed=true" >> "$GITHUB_OUTPUT"
+          published=$(gh api --paginate "/users/brockar/packages/container/opencoded/versions?per_page=100" \
+            --jq '.[] | .metadata.container.tags | select(index(env.MOVING_TAG) and index(env.VERSION_TAG)) | true')
+          if [ -n "$published" ]; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Checkout
+        uses: actions/checkout@v6
+        if: steps.check.outputs.published != 'true'
+
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-        if: steps.check.outputs.build_needed == 'true'
+        uses: docker/setup-buildx-action@v4
+        if: steps.check.outputs.published != 'true'
 
       - name: Login to GHCR
-        uses: docker/login-action@v3
-        if: steps.check.outputs.build_needed == 'true'
+        uses: docker/login-action@v4
+        if: steps.check.outputs.published != 'true'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push image
-        uses: docker/build-push-action@v6
-        if: steps.check.outputs.build_needed == 'true'
+      - name: Build and push
+        uses: docker/build-push-action@v7
+        if: steps.check.outputs.published != 'true'
         with:
           context: .
+          file: ${{ matrix.file }}
           push: true
           tags: |
-            ghcr.io/brockar/opencoded:${{ needs.version.outputs.version }}
-            ghcr.io/brockar/opencoded:latest
+            ghcr.io/brockar/opencoded:${{ env.VERSION_TAG }}
+            ghcr.io/brockar/opencoded:${{ env.MOVING_TAG }}
           build-args: |
-            OPENCODE_VERSION=${{ needs.version.outputs.version }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-  build-slim:
-    needs: version
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-
-      - name: Check if slim image tag exists in GHCR
-        id: check
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          OWNER: brockar
-          PACKAGE: opencoded
-          VERSION: ${{ needs.version.outputs.version }}
-        run: |
-          set -euo pipefail
-          result=$(gh api --paginate "/users/${OWNER}/packages/container/${PACKAGE}/versions?per_page=100" \
-            --jq '(any(.[]; .metadata.container.tags | index("slim"))) and (any(.[]; .metadata.container.tags | index(env.VERSION + "-slim")))')
-          if [ "$result" = "true" ] && [ "${{ inputs.force }}" != "true" ]; then
-            echo "build_needed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "build_needed=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-        if: steps.check.outputs.build_needed == 'true'
-
-      - name: Login to GHCR
-        uses: docker/login-action@v3
-        if: steps.check.outputs.build_needed == 'true'
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Build and push slim image
-        uses: docker/build-push-action@v6
-        if: steps.check.outputs.build_needed == 'true'
-        with:
-          context: .
-          file: Dockerfile.slim
-          push: true
-          tags: |
-            ghcr.io/brockar/opencoded:${{ needs.version.outputs.version }}-slim
-            ghcr.io/brockar/opencoded:slim
-          build-args: |
-            OPENCODE_VERSION=${{ needs.version.outputs.version }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+            OPENCODE_VERSION=${{ env.VERSION }}
+          cache-from: type=gha,scope=${{ matrix.tag }}
+          cache-to: type=gha,scope=${{ matrix.tag }},mode=max

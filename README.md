@@ -21,16 +21,14 @@
 
 ![OpenCode Banner](docs/assets/banner.webp)
 
-This container runs [OpenCode](https://opencode.ai) inside Docker. You can run OpenCode in web mode or terminal mode. The container includes all dependencies and isolates your environment.
+This container runs [OpenCode 2](https://opencode.ai/v2/docs) inside Docker, in web or terminal mode.
 
 ## Features
 
-- **Web interface**: Open OpenCode in your browser.
-- **TUI mode**: Run OpenCode directly in your terminal.
-- **Multiple instances**: Run multiple containers at the same time on different ports. See the [multiple instances guide](docs/multiple_instances.md).
-- **Persistent configuration**: Save your OpenCode settings and authentication across container restarts.
-- **Git integration**: Mount SSH keys to use Git commands.
-- **Project isolation**: Separate projects into distinct containers.
+- Use OpenCode in a browser or terminal.
+- Keep settings, sessions, and provider credentials across restarts.
+- Mount an SSH key to use Git over SSH.
+- Run [one container per project](docs/multiple_instances.md) on separate ports.
 
 ## Quick Start
 
@@ -43,24 +41,19 @@ cd ~/opencoded
 
 ### Prerequisites
 
-Before you run the container, make sure you have these items:
-
-- An SSH key at `~/.ssh/id_ed25519` for Git commands inside the container.
-- Configured OpenCode authentication. See the [configuration section](#configuration).
+- If you use Git over SSH, keep your key at `~/.ssh/id_ed25519` or change the mount. If you do not use SSH, remove the key mount from Compose or the Docker examples.
+- Before upgrading from OpenCode 1, back up `~/.config/opencode` and your OpenCode data directory. Check the [migration guide](https://opencode.ai/v2/docs/migrate-v1) for plugin and API changes.
 
 ### Use Docker Compose
 
-Run this command:
-
 ```bash
-docker compose up -d
+mkdir -p "$HOME/.config/opencode" "${OPENCODE_DATA_DIR:-$HOME/.local/share/opencode}"
+HOST_UID="$(id -u)" HOST_GID="$(id -g)" docker compose up -d --pull always
 ```
 
-Open the web interface at **<http://localhost:4096>**.
+Open <http://localhost:4096> and choose **Use password**. Set `OPENCODE_PASSWORD` before starting the container for a fixed password. Otherwise, run `docker compose logs opencode` to see the generated password. API clients use `opencode` as the username.
 
 ### Use the helper script
-
-Run the helper script:
 
 ```bash
 ~/opencoded/run.sh
@@ -76,43 +69,39 @@ PROJECT_PATH=/path/to/project ~/opencoded/run.sh
 
 ### Web Server
 
-Run the web server container:
-
 ```bash
 docker run -d \
   --name opencoded \
   --rm \
   --user "$(id -u):$(id -g)" \
-  -p 4096:4096 \
-  -v $(pwd):/workspace \
+  -p 127.0.0.1:4096:4096 \
+  -v "$PWD:/workspace" \
   -v ~/.ssh/id_ed25519:/home/opencoded/.ssh/id_ed25519:ro \
   -v ~/.config/opencode:/home/opencoded/.config/opencode \
-  -v ~/.local/share/opencode/auth.json:/home/opencoded/.local/share/opencode/auth.json \
-  -e GH_TOKEN=${GH_TOKEN:-} \
-  -e OPENCODE_SERVER_USERNAME=${OPENCODE_SERVER_USERNAME:-opencode} \
-  -e OPENCODE_SERVER_PASSWORD=${OPENCODE_SERVER_PASSWORD:-} \
-  ghcr.io/brockar/opencoded:latest web --hostname 0.0.0.0 --port 4096
+  -v "${OPENCODE_DATA_DIR:-$HOME/.local/share/opencode}:/home/opencoded/.local/share/opencode" \
+  -e GH_TOKEN \
+  -e OPENCODE_PASSWORD \
+  ghcr.io/brockar/opencoded:latest serve --hostname 0.0.0.0 --port 4096
 ```
 
 Open the web interface at **<http://localhost:4096>**.
+If `OPENCODE_PASSWORD` is unset, find the generated password with `docker logs opencoded`.
 
 ### TUI Mode
-
-Run OpenCode in terminal mode:
 
 ```bash
 docker run -it \
   --rm \
   --user "$(id -u):$(id -g)" \
-  -v $(pwd):/workspace \
+  -v "$PWD:/workspace" \
   -v ~/.ssh/id_ed25519:/home/opencoded/.ssh/id_ed25519:ro \
   -v ~/.config/opencode:/home/opencoded/.config/opencode \
-  -v ~/.local/share/opencode/auth.json:/home/opencoded/.local/share/opencode/auth.json \
-  -e GH_TOKEN=${GH_TOKEN:-} \
+  -v "${OPENCODE_DATA_DIR:-$HOME/.local/share/opencode}:/home/opencoded/.local/share/opencode" \
+  -e GH_TOKEN \
   ghcr.io/brockar/opencoded:latest
 ```
 
-This command starts the terminal interface. Press `Ctrl+C` or type `/exit` to stop the container.
+Press `Ctrl+C` or type `/exit` to stop OpenCode.
 
 ## Configuration
 
@@ -122,24 +111,17 @@ This command starts the terminal interface. Press `Ctrl+C` or type `/exit` to st
 | ---------- | ------------- | --------- |
 | `PROJECT_PATH` | Path to project directory | `$(pwd)` |
 | `OPENCODE_PORT` | Host port to expose | `4096` |
-| `UID` | User ID for file permissions | `$(id -u)` |
-| `GID` | Group ID for file permissions | `$(id -g)` |
+| `OPENCODE_BIND_HOST` | Host address for web mode. Compose and the shell functions also use this setting. | `127.0.0.1` |
+| `HOST_UID`, `HOST_GID` | User and group IDs for bind-mounted files | `$(id -u)`, `$(id -g)` |
 
 ### Volume Mounts
 
-The container mounts these volumes:
+- `/workspace`: Your project directory inside the container.
+- `~/.ssh/id_ed25519`: The SSH key for Git.
+- `~/.config/opencode`: OpenCode settings.
+- `${OPENCODE_DATA_DIR:-$HOME/.local/share/opencode}`: Sessions and saved provider credentials.
 
-- Project directory: `/workspace`
-- `~/.ssh/id_ed25519`: SSH key for Git operations
-- `~/.config/opencode`: OpenCode settings
-- `~/.local/share/opencode/auth.json`: OpenCode authentication file
-
-> [!TIP]
-> **Save session history:** The container mounts `auth.json` by default. Mount the full directory to save conversation history:
->
-> ```bash
-> -v ~/.local/share/opencode:/home/opencoded/.local/share/opencode
-> ```
+Create the config and data directories as your user before using `docker run`. Give each instance its own data directory to keep sessions and credentials separate.
 
 > [!TIP]
 > **Mount your parent code directory:** Mount your `~/code` directory as the workspace. This allows you to open any project in the web interface without restarting the container:
@@ -155,18 +137,17 @@ The container mounts these volumes:
 | Variable | Description | Default |
 | ---------- | ------------- | --------- |
 | `GH_TOKEN` | GitHub token (optional) | - |
-| `OPENCODE_SERVER_USERNAME` | Username for web interface authentication | `opencode` |
-| `OPENCODE_SERVER_PASSWORD` | Password for web interface authentication | - |
+| `OPENCODE_PASSWORD` | Fixed web password for username `opencode` | Generated on each server start |
 
 ## Shell Alias
 
-Run the setup script to configure shell aliases automatically. The script detects Zsh or Bash:
+Install the OpenCode shell functions for Zsh or Bash:
 
 ```bash
 ~/opencoded/setup_shell.sh
 ```
 
-Reload your shell after the script finishes. See the [shell setup guide](docs/shell-setup.md) for manual setup steps.
+Reload your shell after setup. If you installed the OpenCode 1 functions, rerun the script to replace them. The [shell setup guide](docs/shell-setup.md) also has instructions for manual setup.
 
 ## Customize the Container Image
 
@@ -192,6 +173,8 @@ docker build -t ghcr.io/brockar/opencoded:latest .
 # Slim image
 docker build -f Dockerfile.slim -t ghcr.io/brockar/opencoded:slim .
 ```
+
+Set `--build-arg OPENCODE_VERSION=2.4.5` to build a specific OpenCode 2 release. Without it, the installer selects the current release.
 
 > [!NOTE]
 > Combine `apt-get install` with `rm -rf /var/lib/apt/lists/*` in the same `RUN` instruction to keep the image size small.

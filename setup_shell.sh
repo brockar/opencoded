@@ -35,22 +35,25 @@ cat >"$FUNCTIONS_FILE" <<'EOF'
 # Run `~/opencoded/setup_shell.sh` again to update.
 
 opencoded() {
+  local data_dir="${OPENCODE_DATA_DIR:-$HOME/.local/share/opencode}"
+  mkdir -p "$HOME/.config/opencode" "$data_dir" || return
   docker run -d \
     --name opencoded \
     --rm \
     --user "$(id -u):$(id -g)" \
-    -p "${OPENCODE_PORT:-4096}:4096" \
+    -p "${OPENCODE_BIND_HOST:-127.0.0.1}:${OPENCODE_PORT:-4096}:4096" \
     -v "${OPENCODE_PATH:-$(pwd)}:/workspace" \
     -v "$HOME/.ssh/id_ed25519:/home/opencoded/.ssh/id_ed25519:ro" \
     -v "$HOME/.config/opencode:/home/opencoded/.config/opencode" \
-    -v "$HOME/.local/share/opencode/auth.json:/home/opencoded/.local/share/opencode/auth.json" \
-    -e "GH_TOKEN=${GH_TOKEN:-}" \
-    -e "OPENCODE_SERVER_USERNAME=${OPENCODE_SERVER_USERNAME:-opencode}" \
-    -e "OPENCODE_SERVER_PASSWORD=${OPENCODE_SERVER_PASSWORD:-}" \
-    ghcr.io/brockar/opencoded:latest web --hostname 0.0.0.0 --port 4096
+    -v "$data_dir:/home/opencoded/.local/share/opencode" \
+    -e GH_TOKEN \
+    -e OPENCODE_PASSWORD \
+    ghcr.io/brockar/opencoded:latest serve --hostname 0.0.0.0 --port 4096
 }
 
 opencodedt() {
+  local data_dir="${OPENCODE_DATA_DIR:-$HOME/.local/share/opencode}"
+  mkdir -p "$HOME/.config/opencode" "$data_dir" || return
   docker run -it \
     --rm \
     --name opencoded-tui \
@@ -58,8 +61,8 @@ opencodedt() {
     -v "${OPENCODE_PATH:-$(pwd)}:/workspace" \
     -v "$HOME/.ssh/id_ed25519:/home/opencoded/.ssh/id_ed25519:ro" \
     -v "$HOME/.config/opencode:/home/opencoded/.config/opencode" \
-    -v "$HOME/.local/share/opencode/auth.json:/home/opencoded/.local/share/opencode/auth.json" \
-    -e "GH_TOKEN=${GH_TOKEN:-}" \
+    -v "$data_dir:/home/opencoded/.local/share/opencode" \
+    -e GH_TOKEN \
     ghcr.io/brockar/opencoded:latest
 }
 EOF
